@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LEGO ROBLOX APP</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <style>
+        .profile-gradient { background: linear-gradient(135deg, #6366f1 0%, #a855f7 100%); }
+        .tab-active { color: #6366f1; border-bottom: 3px solid #6366f1; }
+        body { background-color: #0f172a; }
+        /* ซ่อน Scrollbar สำหรับ Chrome/Safari */
+        #content_area::-webkit-scrollbar { display: none; }
+    </style>
+</head>
+<body class="h-screen flex items-center justify-center font-sans">
+
+    {% if page == "auth" %}
+    <div class="bg-white p-10 rounded-[2.5rem] shadow-2xl w-full max-w-sm text-center mx-4">
+        <h1 class="text-4xl font-black text-indigo-600 italic mb-6 tracking-tighter">LEGO LOGIN</h1>
+        <form action="/login" method="POST" class="space-y-4">
+            <input name="username" placeholder="Username" required class="w-full p-4 bg-slate-100 rounded-2xl outline-none border-2 border-transparent focus:border-indigo-500 transition text-black">
+            <input name="password" type="password" placeholder="Password" required class="w-full p-4 bg-slate-100 rounded-2xl outline-none border-2 border-transparent focus:border-indigo-500 transition text-black">
+            <button type="submit" class="w-full profile-gradient text-white font-bold py-4 rounded-2xl shadow-lg hover:scale-105 transition active:scale-95">เข้าสู่ระบบ</button>
+        </form>
+        <p class="mt-6 text-slate-400 text-sm italic">"เกมเลโก้คือเกม roblox"</p>
+    </div>
+
+    {% elif page == "feed" %}
+    <div class="bg-white w-full max-w-md h-full md:h-[850px] md:rounded-[3.5rem] shadow-2xl overflow-hidden flex flex-col relative">
+        
+        <div class="profile-gradient p-6 flex justify-between items-center text-white shadow-lg">
+            <div>
+                <p class="text-[10px] opacity-70 uppercase tracking-widest">Welcome</p>
+                <p class="font-black text-xl italic">@{{ username }}</p>
+            </div>
+            {% if is_admin %}
+            <button onclick="toggleAdmin()" class="bg-red-500 hover:bg-red-600 text-[10px] px-4 py-2 rounded-full font-black border-2 border-white shadow-md transition active:scale-90">
+                ADMIN PANEL
+            </button>
+            {% endif %}
+        </div>
+
+        <div class="flex border-b bg-white text-sm font-black text-slate-400">
+            <button id="btn-chat" onclick="showTab('chat')" class="flex-1 py-4 tab-active transition-all">CHAT</button>
+            <button id="btn-clips" onclick="showTab('clips')" class="flex-1 py-4 transition-all">CLIPS</button>
+        </div>
+
+        <div id="content_area" class="flex-1 overflow-y-auto p-4 bg-slate-50 space-y-4 pb-20">
+            </div>
+
+        <div id="input_bar" class="absolute bottom-0 w-full p-4 bg-white/80 backdrop-blur-md border-t flex space-x-2 items-center">
+            <input id="m_input" class="flex-1 bg-slate-100 p-4 rounded-2xl outline-none text-sm border focus:border-indigo-500 transition" placeholder="พิมพ์ข้อความคุยกับเพื่อน...">
+            <button onclick="send()" class="profile-gradient text-white p-4 rounded-2xl shadow-md active:scale-90 transition">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
+                </svg>
+            </button>
+        </div>
+
+        {% if is_admin %}
+        <div id="admin_ui" class="hidden absolute inset-0 bg-slate-900/98 z-[100] p-8 text-white overflow-y-auto animate-fade-in">
+            <div class="flex justify-between items-center mb-8">
+                <h2 class="text-3xl font-black text-red-500 italic tracking-tighter">🛠 ADMIN CONTROL</h2>
+                <button onclick="toggleAdmin()" class="text-3xl hover:text-red-500">✕</button>
+            </div>
+            
+            <div class="mb-8">
+                <label class="block text-xs font-bold text-slate-500 mb-2 uppercase">ประกาศระบบ:</label>
+                <div class="flex space-x-2 text-black">
+                    <input id="ann_text" class="flex-1 p-3 rounded-xl outline-none" placeholder="ข้อความประกาศ...">
+                    <button onclick="adminAnnounce()" class="bg-yellow-500 px-4 rounded-xl font-bold">ส่ง</button>
+                </div>
+            </div>
+
+            <p class="font-bold mb-4 text-indigo-400">รายชื่อผู้เล่น (คลิกเพื่อแบน 1 นาที):</p>
+            <div class="space-y-3">
+                {% for u in all_users %}
+                <div class="flex justify-between items-center bg-white/5 p-4 rounded-2xl border border-white/10 hover:bg-white/10 transition">
+                    <span class="font-bold">@{{ u }}</span>
+                    <button onclick="adminBan('{{ u }}')" class="bg-red-600 hover:bg-red-700 text-[10px] px-4 py-2 rounded-xl font-black shadow-lg">BAN USER</button>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <script>
+        const socket = io();
+        const user = "{{ username }}";
+        let chatH = {{ chat_history | safe }};
+        let clipsH = {{ clips_history | safe }};
+        let currentTab = 'chat';
+
+        function showTab(tab) {
+            currentTab = tab;
+            document.getElementById('btn-chat').className = `flex-1 py-4 ${tab==='chat'?'tab-active font-black':'font-bold opacity-50'}`;
+            document.getElementById('btn-clips').className = `flex-1 py-4 ${tab==='clips'?'tab-active font-black':'font-bold opacity-50'}`;
+            document.getElementById('input_bar').style.display = (tab === 'chat' ? 'flex' : 'none');
+            render();
+        }
+
+        function render() {
+            const box = document.getElementById('content_area');
+            if (currentTab === 'chat') {
+                box.innerHTML = chatH.map(d => `
+                    <div class="flex flex-col ${d.user === user ? 'items-end' : 'items-start'} animate-slide-up">
+                        <span class="text-[9px] text-slate-400 px-2 mb-1">@${d.user}</span>
+                        <div class="${d.user === user ? 'profile-gradient text-white rounded-tr-none' : 'bg-white text-slate-700 rounded-tl-none'} p-4 rounded-3xl shadow-sm text-sm border border-slate-100 max-w-[85%] break-words">
+                            ${d.msg}
+                        </div>
+                    </div>
+                `).join('');
+            } else {
+                box.innerHTML = `
+                    <div class="bg-indigo-50 p-6 rounded-[2rem] border-2 border-dashed border-indigo-200 text-center mb-6 active:scale-95 transition cursor-pointer" onclick="document.getElementById('v_file').click()">
+                        <input type="file" id="v_file" class="hidden" accept="video/*" onchange="upClip()">
+                        <p class="text-indigo-600 font-black text-lg">📤 POST NEW CLIP</p>
+                        <p class="text-[10px] text-indigo-400 uppercase tracking-tighter">Share your Roblox moments</p>
+                    </div>
+                ` + clipsH.map(d => `
+                    <div class="bg-white rounded-[2.5rem] overflow-hidden shadow-xl border border-slate-100 mb-8 animate-slide-up">
+                        <video src="${d.file}" controls class="w-full bg-black aspect-video shadow-inner"></video>
+                        <div class="p-5 flex items-center space-x-3">
+                            <div class="w-8 h-8 rounded-full profile-gradient flex items-center justify-center text-[10px] text-white font-bold">${d.user[0]}</div>
+                            <span class="font-black text-indigo-600">@${d.user}</span>
+                        </div>
+                    </div>
+                `).join('');
+            }
+            box.scrollTop = box.scrollHeight;
+        }
+
+        function send() {
+            const m = document.getElementById('m_input').value;
+            if(m) { socket.emit('send_msg', {user: user, msg: m}); document.getElementById('m_input').value = ''; }
+        }
+
+        function upClip() {
+            const file = document.getElementById('v_file').files[0];
+            if(file) {
+                const r = new FileReader();
+                r.onload = e => socket.emit('upload_clip', {user: user, file: e.target.result});
+                r.readAsDataURL(file);
+            }
+        }
+
+        socket.on('receive_msg', d => { chatH.push(d); if(currentTab==='chat') render(); });
+        socket.on('new_clip', d => { clipsH.unshift(d); if(currentTab==='clips') render(); });
+        socket.on('server_announcement', d => alert("📢 ADMIN: " + d.msg));
+        socket.on('user_banned_broadcast', d => { if(user === d.target) location.reload(); });
+
+        {% if is_admin %}
+        function toggleAdmin() { document.getElementById('admin_ui').classList.toggle('hidden'); }
+        function adminAnnounce() { socket.emit('admin_command', {action:'announce', msg: document.getElementById('ann_text').value, admin_name: user}); document.getElementById('ann_text').value=''; }
+        function adminBan(target) { if(confirm("BAN "+target+"?")) socket.emit('admin_command', {action:'ban', target: target, admin_name: user}); }
+        {% endif %}
+
+        window.onload = () => render();
+    </script>
+    {% endif %}
+</body>
+</html>
+	
